@@ -107,3 +107,34 @@ macro_rules! single_number_fn {
         }
     };
 }
+
+#[macro_export]
+macro_rules! double_number_fn {
+    // The macro takes:
+    //   1) A function name to define (e.g. fn_round)
+    //   2) The number of arguments accepted: exactly 2
+    //   3) The binary operation to apply: Fn(f64, f64) -> Result<f64, Error>
+    //
+    // Both arguments accept a number or an array; arrays broadcast following
+    // Excel's rules (1x1 against any shape, equal shapes element-wise,
+    // mismatched shapes padded with #N/A) via `handle_arithmetic`.
+    ($fn_name:ident, $op:expr) => {
+        pub(crate) fn $fn_name(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+            if args.len() != 2 {
+                return CalcResult::new_args_number_error(cell);
+            }
+            self.handle_arithmetic(&args[0], &args[1], cell, &$op)
+        }
+    };
+    // Variant with an optional second argument that defaults to `$default`.
+    ($fn_name:ident, $op:expr, default $default:expr) => {
+        pub(crate) fn $fn_name(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+            if !(1..=2).contains(&args.len()) {
+                return CalcResult::new_args_number_error(cell);
+            }
+            let default_node = Node::NumberKind($default);
+            let second = args.get(1).unwrap_or(&default_node);
+            self.handle_arithmetic(&args[0], second, cell, &$op)
+        }
+    };
+}

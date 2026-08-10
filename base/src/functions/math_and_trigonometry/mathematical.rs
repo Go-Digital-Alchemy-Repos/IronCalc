@@ -1,5 +1,6 @@
 use crate::cast::NumberOrArray;
 use crate::constants::{EXCEL_PRECISION, LAST_COLUMN, LAST_ROW};
+use crate::double_number_fn;
 use crate::expressions::parser::ArrayNode;
 use crate::expressions::types::CellReferenceIndex;
 use crate::number_format::{to_excel_precision, to_precision};
@@ -620,193 +621,104 @@ impl<'a> Model<'a> {
         CalcResult::Number(total)
     }
 
-    pub(crate) fn fn_round(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            // Incorrect number of arguments
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => to_precision(f, 15),
-            Err(s) => return s,
-        };
-        let number_of_digits = match self.get_number(&args[1], cell) {
-            Ok(f) => {
-                if f > 0.0 {
-                    f.floor()
-                } else {
-                    f.ceil()
-                }
-            }
-            Err(s) => return s,
+    double_number_fn!(fn_round, |value: f64, digits: f64| {
+        let value = to_precision(value, 15);
+        let number_of_digits = if digits > 0.0 {
+            digits.floor()
+        } else {
+            digits.ceil()
         };
         let scale = 10.0_f64.powf(number_of_digits);
-        CalcResult::Number((value * scale).round() / scale)
-    }
+        Ok((value * scale).round() / scale)
+    });
 
-    pub(crate) fn fn_roundup(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => to_precision(f, 15),
-            Err(s) => return s,
-        };
-        let number_of_digits = match self.get_number(&args[1], cell) {
-            Ok(f) => {
-                if f > 0.0 {
-                    f.floor()
-                } else {
-                    f.ceil()
-                }
-            }
-            Err(s) => return s,
+    double_number_fn!(fn_roundup, |value: f64, digits: f64| {
+        let value = to_precision(value, 15);
+        let number_of_digits = if digits > 0.0 {
+            digits.floor()
+        } else {
+            digits.ceil()
         };
         let scale = 10.0_f64.powf(number_of_digits);
         if value > 0.0 {
-            CalcResult::Number((value * scale).ceil() / scale)
+            Ok((value * scale).ceil() / scale)
         } else {
-            CalcResult::Number((value * scale).floor() / scale)
+            Ok((value * scale).floor() / scale)
         }
-    }
+    });
 
-    pub(crate) fn fn_rounddown(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => to_precision(f, 15),
-            Err(s) => return s,
-        };
-        let number_of_digits = match self.get_number(&args[1], cell) {
-            Ok(f) => {
-                if f > 0.0 {
-                    f.floor()
-                } else {
-                    f.ceil()
-                }
-            }
-            Err(s) => return s,
+    double_number_fn!(fn_rounddown, |value: f64, digits: f64| {
+        let value = to_precision(value, 15);
+        let number_of_digits = if digits > 0.0 {
+            digits.floor()
+        } else {
+            digits.ceil()
         };
         let scale = 10.0_f64.powf(number_of_digits);
         if value > 0.0 {
-            CalcResult::Number((value * scale).floor() / scale)
+            Ok((value * scale).floor() / scale)
         } else {
-            CalcResult::Number((value * scale).ceil() / scale)
+            Ok((value * scale).ceil() / scale)
         }
-    }
+    });
 
     // (number, divisor)
-    pub(crate) fn fn_mod(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let divisor = match self.get_number(&args[1], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
+    double_number_fn!(fn_mod, |value: f64, divisor: f64| {
         if divisor == 0.0 {
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "Divide by 0".to_string(),
-            };
+            return Err(Error::DIV);
         }
-        let result = value - divisor * (value / divisor).floor();
-        CalcResult::Number(result)
-    }
+        Ok(value - divisor * (value / divisor).floor())
+    });
 
     pub(crate) fn fn_quotient(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() != 2 {
             return CalcResult::new_args_number_error(cell);
         }
-        let value = match self.get_number_no_bools(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let divisor = match self.get_number_no_bools(&args[1], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        if divisor == 0.0 {
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "Divide by 0".to_string(),
-            };
+        // QUOTIENT does not coerce booleans
+        for arg in args {
+            if matches!(
+                self.evaluate_node_in_context(arg, cell),
+                CalcResult::Boolean(_)
+            ) {
+                return CalcResult::new_error(Error::VALUE, cell, "Expecting number".to_string());
+            }
         }
-
-        let result = value / divisor;
-        CalcResult::Number(result.signum() * result.abs().floor())
+        self.handle_arithmetic(&args[0], &args[1], cell, &|value, divisor| {
+            if divisor == 0.0 {
+                return Err(Error::DIV);
+            }
+            let result = value / divisor;
+            Ok(result.signum() * result.abs().floor())
+        })
     }
 
-    pub(crate) fn fn_floor(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let significance = match self.get_number(&args[1], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
+    double_number_fn!(fn_floor, |value: f64, significance: f64| {
         if significance == 0.0 {
             if value == 0.0 {
-                return CalcResult::Number(0.0);
+                return Ok(0.0);
             }
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "Divide by 0".to_string(),
-            };
+            return Err(Error::DIV);
         }
         if significance < 0.0 && value > 0.0 {
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Significance must be positive when value is positive".to_string(),
-            };
+            return Err(Error::NUM);
         }
-
         // Apply Excel precision to the ratio to handle floating-point rounding errors
         let ratio = to_excel_precision(value / significance, EXCEL_PRECISION);
-        let result = f64::floor(ratio) * significance;
-        CalcResult::Number(result)
-    }
+        Ok(f64::floor(ratio) * significance)
+    });
 
-    pub(crate) fn fn_ceiling(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let significance = match self.get_number(&args[1], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
+    double_number_fn!(fn_ceiling, |value: f64, significance: f64| {
         if significance == 0.0 {
             // This behaviour is different from FLOOR where division by zero returns an error
-            return CalcResult::Number(0.0);
+            return Ok(0.0);
         }
         if significance < 0.0 && value > 0.0 {
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Significance must be positive when value is positive".to_string(),
-            };
+            return Err(Error::NUM);
         }
         // Apply Excel precision fix
         let ratio = to_excel_precision(value / significance, EXCEL_PRECISION);
-        let result = f64::ceil(ratio) * significance;
-        CalcResult::Number(result)
-    }
+        Ok(f64::ceil(ratio) * significance)
+    });
 
     pub(crate) fn fn_ceiling_math(
         &mut self,
@@ -989,6 +901,20 @@ impl<'a> Model<'a> {
             return CalcResult::new_error(Error::VALUE, cell, "Expecting number".to_string());
         }
 
+        if matches!(value, CalcResult::Array(_) | CalcResult::Range { .. })
+            || matches!(multiple, CalcResult::Array(_) | CalcResult::Range { .. })
+        {
+            return self.handle_arithmetic(&args[0], &args[1], cell, &|value, multiple| {
+                if multiple == 0.0 {
+                    return Ok(0.0);
+                }
+                if (value > 0.0 && multiple < 0.0) || (value < 0.0 && multiple > 0.0) {
+                    return Err(Error::NUM);
+                }
+                Ok((value / multiple).round() * multiple)
+            });
+        }
+
         let value = match self.cast_to_number(value, cell) {
             Ok(f) => f,
             Err(s) => return s,
@@ -1011,41 +937,25 @@ impl<'a> Model<'a> {
         CalcResult::Number(result)
     }
 
-    pub(crate) fn fn_trunc(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if !(1..=2).contains(&args.len()) {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let num_digits = if args.len() == 2 {
-            match self.get_number(&args[1], cell) {
-                Ok(f) => {
-                    if f > 0.0 {
-                        f.floor()
-                    } else {
-                        f.ceil()
-                    }
-                }
-                Err(s) => return s,
+    double_number_fn!(
+        fn_trunc,
+        |value: f64, digits: f64| {
+            let num_digits = if digits > 0.0 { digits.floor() } else { digits.ceil() };
+            if !(-15.0..=15.0).contains(&num_digits) {
+                return Ok(value);
             }
-        } else {
-            0.0
-        };
-        if !(-15.0..=15.0).contains(&num_digits) {
-            return CalcResult::Number(value);
-        }
-        let v = if value >= 0.0 {
-            f64::floor(value * 10f64.powf(num_digits)) / 10f64.powf(num_digits)
-        } else {
-            f64::ceil(value * 10f64.powf(num_digits)) / 10f64.powf(num_digits)
-        };
-        if value.is_finite() && v.is_infinite() {
-            return CalcResult::Number(value);
-        }
-        CalcResult::Number(v)
-    }
+            let v = if value >= 0.0 {
+                f64::floor(value * 10f64.powf(num_digits)) / 10f64.powf(num_digits)
+            } else {
+                f64::ceil(value * 10f64.powf(num_digits)) / 10f64.powf(num_digits)
+            };
+            if value.is_finite() && v.is_infinite() {
+                return Ok(value);
+            }
+            Ok(v)
+        },
+        default 0.0
+    );
 
     single_number_fn!(fn_log10, |f| if f <= 0.0 {
         Err(Error::NUM)
@@ -1198,87 +1108,40 @@ impl<'a> Model<'a> {
         CalcResult::Number(f64::atan2(y, x))
     }
 
-    pub(crate) fn fn_log(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let n_args = args.len();
-        if !(1..=2).contains(&n_args) {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let x = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let y = if n_args == 1 {
-            10.0
-        } else {
-            match self.get_number(&args[1], cell) {
-                Ok(f) => f,
-                Err(s) => return s,
+    double_number_fn!(
+        fn_log,
+        |x: f64, y: f64| {
+            if x <= 0.0 {
+                return Err(Error::NUM);
             }
-        };
-        if x <= 0.0 {
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Number must be positive".to_string(),
-            };
-        }
-        if y == 1.0 {
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "Logarithm base cannot be 1".to_string(),
-            };
-        }
-        if y <= 0.0 {
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Logarithm base must be positive".to_string(),
-            };
-        }
-        CalcResult::Number(f64::log(x, y))
-    }
+            if y == 1.0 {
+                return Err(Error::DIV);
+            }
+            if y <= 0.0 {
+                return Err(Error::NUM);
+            }
+            Ok(f64::log(x, y))
+        },
+        default 10.0
+    );
 
-    pub(crate) fn fn_power(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() != 2 {
-            return CalcResult::new_args_number_error(cell);
-        }
-        let x = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
-        let y = match self.get_number(&args[1], cell) {
-            Ok(f) => f,
-            Err(s) => return s,
-        };
+    double_number_fn!(fn_power, |x: f64, y: f64| {
         if x == 0.0 && y == 0.0 {
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Arguments can't be both zero".to_string(),
-            };
+            return Err(Error::NUM);
         }
         if y == 0.0 {
-            return CalcResult::Number(1.0);
+            return Ok(1.0);
         }
         let result = x.powf(y);
         if result.is_infinite() {
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "POWER returned infinity".to_string(),
-            };
+            return Err(Error::DIV);
         }
         if result.is_nan() {
             // This might happen for some combinations of negative base and exponent
-            return CalcResult::Error {
-                error: Error::NUM,
-                origin: cell,
-                message: "Invalid arguments for POWER".to_string(),
-            };
+            return Err(Error::NUM);
         }
-        CalcResult::Number(result)
-    }
+        Ok(result)
+    });
 
     pub(crate) fn fn_combin(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() != 2 {

@@ -26,6 +26,34 @@ pub(crate) enum StringOrArray {
     Array(Vec<Vec<ArrayNode>>),
 }
 
+/// Collapses a 1x1 array result to its single element, matching Excel's
+/// legacy scalar-argument semantics; a larger array becomes `#VALUE!`.
+/// Non-array results pass through unchanged.
+pub(crate) fn unwrap_scalar_array(result: CalcResult, cell: CellReferenceIndex) -> CalcResult {
+    match result {
+        CalcResult::Array(a) => {
+            let height = a.len();
+            let width = a.first().map(|r| r.len()).unwrap_or(0);
+            if height == 1 && width == 1 {
+                match &a[0][0] {
+                    ArrayNode::Number(f) => CalcResult::Number(*f),
+                    ArrayNode::String(s) => CalcResult::String(s.clone()),
+                    ArrayNode::Boolean(b) => CalcResult::Boolean(*b),
+                    ArrayNode::Error(e) => CalcResult::new_error(e.clone(), cell, "".to_string()),
+                    ArrayNode::Empty => CalcResult::EmptyCell,
+                }
+            } else {
+                CalcResult::new_error(
+                    Error::VALUE,
+                    cell,
+                    "Array where a scalar was expected".to_string(),
+                )
+            }
+        }
+        other => other,
+    }
+}
+
 /// Collapses a scalar [`CalcResult`] into a single array element.
 /// Ranges, arrays and lambdas cannot be a single element, so they become `#VALUE!`.
 pub(crate) fn calc_result_to_array_node(result: CalcResult) -> ArrayNode {
@@ -270,10 +298,18 @@ impl<'a> Model<'a> {
                 origin: cell,
                 message: "Arrays not supported yet".to_string(),
             }),
-            CalcResult::Array(_) | CalcResult::Lambda(_) => Err(CalcResult::Error {
-                error: Error::NIMPL,
+            CalcResult::Array(a) => {
+                // A 1x1 array collapses to its element; larger arrays are
+                // #VALUE! in a scalar argument, as in Excel.
+                match unwrap_scalar_array(CalcResult::Array(a), cell) {
+                    error @ CalcResult::Error { .. } => Err(error),
+                    scalar => self.cast_to_number(scalar, cell),
+                }
+            }
+            CalcResult::Lambda(_) => Err(CalcResult::Error {
+                error: Error::VALUE,
                 origin: cell,
-                message: "Arrays not supported yet".to_string(),
+                message: "LAMBDA cannot be used as a number".to_string(),
             }),
         }
     }
@@ -327,10 +363,18 @@ impl<'a> Model<'a> {
                 origin: cell,
                 message: "Arrays not supported yet".to_string(),
             }),
-            CalcResult::Array(_) | CalcResult::Lambda(_) => Err(CalcResult::Error {
-                error: Error::NIMPL,
+            CalcResult::Array(a) => {
+                // A 1x1 array collapses to its element; larger arrays are
+                // #VALUE! in a scalar argument, as in Excel.
+                match unwrap_scalar_array(CalcResult::Array(a), cell) {
+                    error @ CalcResult::Error { .. } => Err(error),
+                    scalar => self.cast_to_string(scalar, cell),
+                }
+            }
+            CalcResult::Lambda(_) => Err(CalcResult::Error {
+                error: Error::VALUE,
                 origin: cell,
-                message: "Arrays not supported yet".to_string(),
+                message: "LAMBDA cannot be used as a string".to_string(),
             }),
         }
     }

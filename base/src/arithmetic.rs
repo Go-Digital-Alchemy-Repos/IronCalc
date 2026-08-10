@@ -38,6 +38,36 @@ fn to_f64(value: &ArrayNode) -> Result<f64, Error> {
 }
 
 impl<'a> Model<'a> {
+    /// Applies a unary numeric operator (`-x`, `x%`) to a number or, element
+    /// wise, to an array. Element rules mirror `handle_arithmetic`: booleans
+    /// and parseable strings coerce to numbers, blanks are 0, error elements
+    /// are preserved.
+    pub(crate) fn handle_unary(
+        &mut self,
+        right: &Node,
+        cell: CellReferenceIndex,
+        op: &dyn Fn(f64) -> f64,
+    ) -> CalcResult {
+        match self.get_number_or_array(right, cell) {
+            Ok(NumberOrArray::Number(f)) => CalcResult::Number(op(f)),
+            Ok(NumberOrArray::Array(a)) => {
+                let mut array = Vec::new();
+                for row in a {
+                    let mut data_row = Vec::with_capacity(row.len());
+                    for node in row {
+                        match to_f64(&node) {
+                            Ok(f) => data_row.push(ArrayNode::Number(op(f))),
+                            Err(err) => data_row.push(ArrayNode::Error(err)),
+                        }
+                    }
+                    array.push(data_row);
+                }
+                CalcResult::Array(array)
+            }
+            Err(s) => s,
+        }
+    }
+
     /// Applies `op` element‐wise for arrays/numbers.
     pub(crate) fn handle_arithmetic(
         &mut self,
@@ -160,8 +190,8 @@ impl<'a> Model<'a> {
                                 },
                                 (Err(e), _) | (_, Err(e)) => data_row.push(ArrayNode::Error(e)),
                             },
-                            // Mismatched dimensions => #VALUE!
-                            _ => data_row.push(ArrayNode::Error(Error::VALUE)),
+                            // Mismatched dimensions are padded with #N/A, as in Excel
+                            _ => data_row.push(ArrayNode::Error(Error::NA)),
                         }
                     }
                     array.push(data_row);

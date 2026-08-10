@@ -165,6 +165,22 @@ pub enum Node {
         row2: i32,
         column2: i32,
     },
+    /// A 3-D (sheet-spanning) range like `Sheet1:Sheet3!A1:B2`. Sheet indexes
+    /// are normalized so `sheet_index1 <= sheet_index2` (tab order, inclusive).
+    Range3DKind {
+        sheet_name1: String,
+        sheet_name2: String,
+        sheet_index1: u32,
+        sheet_index2: u32,
+        absolute_row1: bool,
+        absolute_column1: bool,
+        row1: i32,
+        column1: i32,
+        absolute_row2: bool,
+        absolute_column2: bool,
+        row2: i32,
+        column2: i32,
+    },
     WrongReferenceKind {
         sheet_name: Option<String>,
         absolute_row: bool,
@@ -864,6 +880,87 @@ impl<'a> Parser<'a> {
                     },
                     None => Node::WrongRangeKind {
                         sheet_name: sheet,
+                        row1,
+                        column1,
+                        row2,
+                        column2,
+                        absolute_column1,
+                        absolute_column2,
+                        absolute_row1,
+                        absolute_row2,
+                    },
+                }
+            }
+            TokenType::Range3D {
+                sheet,
+                sheet_end,
+                left,
+                right,
+            } => {
+                let context = &self.context;
+                let sheet_index1 = self.get_sheet_index_by_name(&sheet);
+                let sheet_index2 = self.get_sheet_index_by_name(&sheet_end);
+                let right = right.unwrap_or(left.clone());
+
+                let mut row1 = left.row;
+                let mut column1 = left.column;
+                let mut row2 = right.row;
+                let mut column2 = right.column;
+
+                let mut absolute_column1 = left.absolute_column;
+                let mut absolute_column2 = right.absolute_column;
+                let mut absolute_row1 = left.absolute_row;
+                let mut absolute_row2 = right.absolute_row;
+
+                if self.lexer.is_a1_mode() {
+                    if row1 > row2 {
+                        (row2, row1) = (row1, row2);
+                        (absolute_row2, absolute_row1) = (absolute_row1, absolute_row2);
+                    }
+                    if column1 > column2 {
+                        (column2, column1) = (column1, column2);
+                        (absolute_column2, absolute_column1) = (absolute_column1, absolute_column2);
+                    }
+                    if !absolute_row1 {
+                        row1 -= context.row
+                    };
+                    if !absolute_column1 {
+                        column1 -= context.column
+                    };
+                    if !absolute_row2 {
+                        row2 -= context.row
+                    };
+                    if !absolute_column2 {
+                        column2 -= context.column
+                    };
+                }
+
+                match (sheet_index1, sheet_index2) {
+                    (Some(index1), Some(index2)) => {
+                        // Normalize the sheet span to tab order.
+                        let (sheet_name1, sheet_index1, sheet_name2, sheet_index2) =
+                            if index1 <= index2 {
+                                (sheet, index1, sheet_end, index2)
+                            } else {
+                                (sheet_end, index2, sheet, index1)
+                            };
+                        Node::Range3DKind {
+                            sheet_name1,
+                            sheet_name2,
+                            sheet_index1,
+                            sheet_index2,
+                            row1,
+                            column1,
+                            row2,
+                            column2,
+                            absolute_column1,
+                            absolute_column2,
+                            absolute_row1,
+                            absolute_row2,
+                        }
+                    }
+                    _ => Node::WrongRangeKind {
+                        sheet_name: Some(format!("{sheet}:{sheet_end}")),
                         row1,
                         column1,
                         row2,

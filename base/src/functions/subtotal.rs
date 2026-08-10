@@ -134,48 +134,43 @@ impl<'a> Model<'a> {
                             return Err(error);
                         }
                         CalcResult::Range { left, right } => {
-                            if left.sheet != right.sheet {
-                                return Err(CalcResult::new_error(
-                                    Error::VALUE,
-                                    cell,
-                                    "Ranges are in different sheets".to_string(),
-                                ));
-                            }
-                            // We are not expecting subtotal to have open ranges
-                            let row1 = left.row;
-                            let row2 = right.row;
-                            let column1 = left.column;
-                            let column2 = right.column;
+                            for sheet in left.sheet..=right.sheet {
+                                // We are not expecting subtotal to have open ranges
+                                let row1 = left.row;
+                                let row2 = right.row;
+                                let column1 = left.column;
+                                let column2 = right.column;
 
-                            for row in row1..=row2 {
-                                let cell_status = self
-                                    .cell_hidden_status(left.sheet, row, column1)
-                                    .map_err(|message| {
-                                        CalcResult::new_error(Error::ERROR, cell, message)
-                                    })?;
-                                if cell_status == CellTableStatus::Filtered {
-                                    continue;
-                                }
-                                if mode == SubTotalMode::SkipHidden
-                                    && cell_status == CellTableStatus::Hidden
-                                {
-                                    continue;
-                                }
-                                for column in column1..=column2 {
-                                    if self.cell_is_subtotal(left.sheet, row, column) {
+                                for row in row1..=row2 {
+                                    let cell_status = self
+                                        .cell_hidden_status(sheet, row, column1)
+                                        .map_err(|message| {
+                                            CalcResult::new_error(Error::ERROR, cell, message)
+                                        })?;
+                                    if cell_status == CellTableStatus::Filtered {
                                         continue;
                                     }
-                                    match self.evaluate_cell(CellReferenceIndex {
-                                        sheet: left.sheet,
-                                        row,
-                                        column,
-                                    }) {
-                                        CalcResult::Number(value) => {
-                                            result.push(value);
+                                    if mode == SubTotalMode::SkipHidden
+                                        && cell_status == CellTableStatus::Hidden
+                                    {
+                                        continue;
+                                    }
+                                    for column in column1..=column2 {
+                                        if self.cell_is_subtotal(sheet, row, column) {
+                                            continue;
                                         }
-                                        error @ CalcResult::Error { .. } => return Err(error),
-                                        _ => {
-                                            // We ignore booleans and strings
+                                        match self.evaluate_cell(CellReferenceIndex {
+                                            sheet,
+                                            row,
+                                            column,
+                                        }) {
+                                            CalcResult::Number(value) => {
+                                                result.push(value);
+                                            }
+                                            error @ CalcResult::Error { .. } => return Err(error),
+                                            _ => {
+                                                // We ignore booleans and strings
+                                            }
                                         }
                                     }
                                 }
@@ -382,49 +377,47 @@ impl<'a> Model<'a> {
                             // skip
                         }
                         CalcResult::Range { left, right } => {
-                            if left.sheet != right.sheet {
-                                return CalcResult::new_error(
-                                    Error::VALUE,
-                                    cell,
-                                    "Ranges are in different sheets".to_string(),
-                                );
-                            }
-                            // We are not expecting subtotal to have open ranges
-                            let row1 = left.row;
-                            let row2 = right.row;
-                            let column1 = left.column;
-                            let column2 = right.column;
+                            for sheet in left.sheet..=right.sheet {
+                                // We are not expecting subtotal to have open ranges
+                                let row1 = left.row;
+                                let row2 = right.row;
+                                let column1 = left.column;
+                                let column2 = right.column;
 
-                            for row in row1..=row2 {
-                                let cell_status = match self
-                                    .cell_hidden_status(left.sheet, row, column1)
-                                {
-                                    Ok(s) => s,
-                                    Err(message) => {
-                                        return CalcResult::new_error(Error::ERROR, cell, message);
-                                    }
-                                };
-                                if cell_status == CellTableStatus::Filtered {
-                                    continue;
-                                }
-                                if mode == SubTotalMode::SkipHidden
-                                    && cell_status == CellTableStatus::Hidden
-                                {
-                                    continue;
-                                }
-                                for column in column1..=column2 {
-                                    if self.cell_is_subtotal(left.sheet, row, column) {
+                                for row in row1..=row2 {
+                                    let cell_status =
+                                        match self.cell_hidden_status(sheet, row, column1) {
+                                            Ok(s) => s,
+                                            Err(message) => {
+                                                return CalcResult::new_error(
+                                                    Error::ERROR,
+                                                    cell,
+                                                    message,
+                                                );
+                                            }
+                                        };
+                                    if cell_status == CellTableStatus::Filtered {
                                         continue;
                                     }
-                                    match self.evaluate_cell(CellReferenceIndex {
-                                        sheet: left.sheet,
-                                        row,
-                                        column,
-                                    }) {
-                                        CalcResult::EmptyCell | CalcResult::EmptyArg => {
-                                            // skip
+                                    if mode == SubTotalMode::SkipHidden
+                                        && cell_status == CellTableStatus::Hidden
+                                    {
+                                        continue;
+                                    }
+                                    for column in column1..=column2 {
+                                        if self.cell_is_subtotal(sheet, row, column) {
+                                            continue;
                                         }
-                                        _ => counta += 1,
+                                        match self.evaluate_cell(CellReferenceIndex {
+                                            sheet,
+                                            row,
+                                            column,
+                                        }) {
+                                            CalcResult::EmptyCell | CalcResult::EmptyArg => {
+                                                // skip
+                                            }
+                                            _ => counta += 1,
+                                        }
                                     }
                                 }
                             }
@@ -465,48 +458,46 @@ impl<'a> Model<'a> {
                 _ => {
                     match self.evaluate_node_with_reference(arg, cell) {
                         CalcResult::Range { left, right } => {
-                            if left.sheet != right.sheet {
-                                return CalcResult::new_error(
-                                    Error::VALUE,
-                                    cell,
-                                    "Ranges are in different sheets".to_string(),
-                                );
-                            }
-                            // We are not expecting subtotal to have open ranges
-                            let row1 = left.row;
-                            let row2 = right.row;
-                            let column1 = left.column;
-                            let column2 = right.column;
+                            for sheet in left.sheet..=right.sheet {
+                                // We are not expecting subtotal to have open ranges
+                                let row1 = left.row;
+                                let row2 = right.row;
+                                let column1 = left.column;
+                                let column2 = right.column;
 
-                            for row in row1..=row2 {
-                                let cell_status = match self
-                                    .cell_hidden_status(left.sheet, row, column1)
-                                {
-                                    Ok(s) => s,
-                                    Err(message) => {
-                                        return CalcResult::new_error(Error::ERROR, cell, message);
-                                    }
-                                };
-                                if cell_status == CellTableStatus::Filtered {
-                                    continue;
-                                }
-                                if mode == SubTotalMode::SkipHidden
-                                    && cell_status == CellTableStatus::Hidden
-                                {
-                                    continue;
-                                }
-                                for column in column1..=column2 {
-                                    if self.cell_is_subtotal(left.sheet, row, column) {
+                                for row in row1..=row2 {
+                                    let cell_status =
+                                        match self.cell_hidden_status(sheet, row, column1) {
+                                            Ok(s) => s,
+                                            Err(message) => {
+                                                return CalcResult::new_error(
+                                                    Error::ERROR,
+                                                    cell,
+                                                    message,
+                                                );
+                                            }
+                                        };
+                                    if cell_status == CellTableStatus::Filtered {
                                         continue;
                                     }
-                                    if let CalcResult::Number(_) =
-                                        self.evaluate_cell(CellReferenceIndex {
-                                            sheet: left.sheet,
-                                            row,
-                                            column,
-                                        })
+                                    if mode == SubTotalMode::SkipHidden
+                                        && cell_status == CellTableStatus::Hidden
                                     {
-                                        count += 1;
+                                        continue;
+                                    }
+                                    for column in column1..=column2 {
+                                        if self.cell_is_subtotal(sheet, row, column) {
+                                            continue;
+                                        }
+                                        if let CalcResult::Number(_) =
+                                            self.evaluate_cell(CellReferenceIndex {
+                                                sheet,
+                                                row,
+                                                column,
+                                            })
+                                        {
+                                            count += 1;
+                                        }
                                     }
                                 }
                             }

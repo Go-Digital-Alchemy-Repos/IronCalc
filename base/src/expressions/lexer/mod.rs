@@ -345,7 +345,21 @@ impl<'a> Lexer<'a> {
                                 // reference
                                 self.position += 1;
                                 return self.consume_range(Some(name));
-                            } else if peek_char == Some('$') {
+                            } else if next_char_is_colon {
+                                // Might be a 3-D (sheet-spanning) reference like
+                                // Sheet1:Sheet3!A1. Commit only when a second
+                                // identifier followed by '!' is found; otherwise
+                                // backtrack (e.g. A1:OFFSET(..), E:E).
+                                let saved_position = self.position;
+                                self.position += 1;
+                                let name_end = self.consume_identifier();
+                                if !name_end.is_empty() && self.peek_char() == Some('!') {
+                                    self.position += 1;
+                                    return self.consume_range_3d(name, name_end);
+                                }
+                                self.position = saved_position;
+                            }
+                            if peek_char == Some('$') {
                                 self.position = position - 1;
                                 return self.consume_range(None);
                             }
@@ -778,6 +792,8 @@ impl<'a> Lexer<'a> {
     fn consume_quoted_sheet_reference(&mut self) -> TokenType {
         // This is a reference:
         // 'First Sheet'!A34
+        // or a 3-D (sheet-spanning) reference:
+        // 'First Sheet:Last Sheet'!A34
         let sheet_name = match self.consume_single_quote_string() {
             Ok(v) => v,
             Err(error) => {
@@ -787,7 +803,31 @@ impl<'a> Lexer<'a> {
         if self.next_token() != TokenType::Bang {
             return TokenType::Illegal(self.set_error("Expected '!'", self.position));
         }
+        if let Some((start, end)) = sheet_name.split_once(':') {
+            if !start.is_empty() && !end.is_empty() {
+                return self.consume_range_3d(start.to_string(), end.to_string());
+            }
+        }
         self.consume_range(Some(sheet_name))
+    }
+
+    /// Consumes the cell part of a 3-D (sheet-spanning) reference. The cursor
+    /// is just past the `!` of `Sheet1:Sheet3!`.
+    fn consume_range_3d(&mut self, sheet: String, sheet_end: String) -> TokenType {
+        let m = if self.mode == LexerMode::A1 {
+            self.consume_range_a1()
+        } else {
+            self.consume_range_r1c1()
+        };
+        match m {
+            Ok(ParsedRange { left, right }) => TokenType::Range3D {
+                sheet,
+                sheet_end,
+                left,
+                right,
+            },
+            Err(error) => TokenType::Illegal(error),
+        }
     }
 
     fn consume_range(&mut self, sheet: Option<String>) -> TokenType {

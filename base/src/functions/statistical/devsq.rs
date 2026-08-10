@@ -30,56 +30,48 @@ impl<'a> Model<'a> {
                     accumulate(&mut sum, &mut sumsq, &mut count, value);
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    let row1 = left.row;
-                    let mut row2 = right.row;
-                    let column1 = left.column;
-                    let mut column2 = right.column;
+                    for sheet in left.sheet..=right.sheet {
+                        let row1 = left.row;
+                        let mut row2 = right.row;
+                        let column1 = left.column;
+                        let mut column2 = right.column;
 
-                    if row1 == 1 && row2 == LAST_ROW {
-                        row2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_row,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-                    if column1 == 1 && column2 == LAST_COLUMN {
-                        column2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_column,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-
-                    for row in row1..row2 + 1 {
-                        for column in column1..(column2 + 1) {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    accumulate(&mut sum, &mut sumsq, &mut count, value);
+                        if row1 == 1 && row2 == LAST_ROW {
+                            row2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_row,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
                                 }
-                                error @ CalcResult::Error { .. } => return error,
-                                _ => {
-                                    // We ignore booleans and strings
+                            };
+                        }
+                        if column1 == 1 && column2 == LAST_COLUMN {
+                            column2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_column,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
+                                }
+                            };
+                        }
+
+                        for row in row1..row2 + 1 {
+                            for column in column1..(column2 + 1) {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::Number(value) => {
+                                        accumulate(&mut sum, &mut sumsq, &mut count, value);
+                                    }
+                                    error @ CalcResult::Error { .. } => return error,
+                                    _ => {
+                                        // We ignore booleans and strings
+                                    }
                                 }
                             }
                         }

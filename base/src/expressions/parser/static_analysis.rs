@@ -75,6 +75,7 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
         | Node::NamedFunctionKind { .. }
         | Node::ArrayKind(_)
         | Node::ReferenceKind { .. }
+        | Node::Range3DKind { .. }
         | Node::LambdaDefKind { .. }
         | Node::LambdaCallKind { .. } => {}
         Node::ImplicitIntersection { child, .. } => {
@@ -233,6 +234,7 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
         | Node::ArrayKind(_)
         | Node::ReferenceKind { .. }
         | Node::RangeKind { .. }
+        | Node::Range3DKind { .. }
         | Node::OpRangeKind { .. }
         | Node::DefinedNameKind(_)
         | Node::NamedVariableKind { .. }
@@ -340,6 +342,9 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
             // StaticResult::Unknown is also valid
             StaticResult::Scalar
         }
+        // A 3-D (sheet-spanning) range collapses to a single value in a
+        // scalar context and is consumed whole by aggregators; it never spills.
+        Node::Range3DKind { .. } => StaticResult::Scalar,
         Node::WrongRangeKind { .. } => {
             // StaticResult::Unknown or Array is also valid
             StaticResult::Scalar

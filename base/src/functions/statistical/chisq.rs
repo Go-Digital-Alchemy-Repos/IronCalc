@@ -263,21 +263,24 @@ impl<'a> Model<'a> {
         right: CellReferenceIndex,
     ) -> Result<Vec<Option<f64>>, CalcResult> {
         let mut values = Vec::new();
-        for row_offset in 0..=(right.row - left.row) {
-            for col_offset in 0..=(right.column - left.column) {
-                let cell_ref = CellReferenceIndex {
-                    sheet: left.sheet,
-                    row: left.row + row_offset,
-                    column: left.column + col_offset,
-                };
-                let cell_value = self.evaluate_cell(cell_ref);
-                match cell_value {
-                    CalcResult::Number(v) => {
-                        values.push(Some(v));
-                    }
-                    error @ CalcResult::Error { .. } => return Err(error),
-                    _ => {
-                        values.push(None);
+        // A 3-D (sheet-spanning) range iterates every sheet in tab order.
+        for sheet in left.sheet..=right.sheet {
+            for row_offset in 0..=(right.row - left.row) {
+                for col_offset in 0..=(right.column - left.column) {
+                    let cell_ref = CellReferenceIndex {
+                        sheet,
+                        row: left.row + row_offset,
+                        column: left.column + col_offset,
+                    };
+                    let cell_value = self.evaluate_cell(cell_ref);
+                    match cell_value {
+                        CalcResult::Number(v) => {
+                            values.push(Some(v));
+                        }
+                        error @ CalcResult::Error { .. } => return Err(error),
+                        _ => {
+                            values.push(None);
+                        }
                     }
                 }
             }

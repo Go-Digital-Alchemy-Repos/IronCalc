@@ -61,33 +61,24 @@ impl<'a> Model<'a> {
                     }
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return Err(CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        ));
-                    }
-
-                    for row in left.row..=right.row {
-                        for column in left.column..=right.column {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    f(value);
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..=right.row {
+                            for column in left.column..=right.column {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::Number(value) => {
+                                        f(value);
+                                    }
+                                    error @ CalcResult::Error { .. } => return Err(error),
+                                    CalcResult::Range { .. } => {
+                                        return Err(CalcResult::new_error(
+                                            Error::ERROR,
+                                            cell,
+                                            "Unexpected Range".to_string(),
+                                        ));
+                                    }
+                                    _ => {}
                                 }
-                                error @ CalcResult::Error { .. } => return Err(error),
-                                CalcResult::Range { .. } => {
-                                    return Err(CalcResult::new_error(
-                                        Error::ERROR,
-                                        cell,
-                                        "Unexpected Range".to_string(),
-                                    ));
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -155,39 +146,30 @@ impl<'a> Model<'a> {
                     }
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return Err(CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        ));
-                    }
-
-                    for row in left.row..=right.row {
-                        for column in left.column..=right.column {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    f(value);
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..=right.row {
+                            for column in left.column..=right.column {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::Number(value) => {
+                                        f(value);
+                                    }
+                                    CalcResult::Boolean(b) => {
+                                        f(if b { 1.0 } else { 0.0 });
+                                    }
+                                    CalcResult::String(_) => {
+                                        f(0.0);
+                                    }
+                                    error @ CalcResult::Error { .. } => return Err(error),
+                                    CalcResult::Range { .. } => {
+                                        return Err(CalcResult::new_error(
+                                            Error::ERROR,
+                                            cell,
+                                            "Unexpected Range".to_string(),
+                                        ));
+                                    }
+                                    _ => {}
                                 }
-                                CalcResult::Boolean(b) => {
-                                    f(if b { 1.0 } else { 0.0 });
-                                }
-                                CalcResult::String(_) => {
-                                    f(0.0);
-                                }
-                                error @ CalcResult::Error { .. } => return Err(error),
-                                CalcResult::Range { .. } => {
-                                    return Err(CalcResult::new_error(
-                                        Error::ERROR,
-                                        cell,
-                                        "Unexpected Range".to_string(),
-                                    ));
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -233,45 +215,37 @@ impl<'a> Model<'a> {
         for arg in args {
             match self.evaluate_node_in_context(arg, cell) {
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    for row in left.row..(right.row + 1) {
-                        for column in left.column..(right.column + 1) {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::String(_) => count += 1.0,
-                                CalcResult::Number(value) => {
-                                    count += 1.0;
-                                    sum += value;
-                                }
-                                CalcResult::Boolean(b) => {
-                                    if b {
-                                        sum += 1.0;
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..(right.row + 1) {
+                            for column in left.column..(right.column + 1) {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::String(_) => count += 1.0,
+                                    CalcResult::Number(value) => {
+                                        count += 1.0;
+                                        sum += value;
                                     }
-                                    count += 1.0;
-                                }
-                                error @ CalcResult::Error { .. } => return error,
-                                CalcResult::Range { .. } => {
-                                    return CalcResult::new_error(
-                                        Error::ERROR,
-                                        cell,
-                                        "Unexpected Range".to_string(),
-                                    );
-                                }
-                                CalcResult::EmptyCell | CalcResult::EmptyArg => {}
-                                CalcResult::Array(_) | CalcResult::Lambda(_) => {
-                                    return CalcResult::Error {
-                                        error: Error::NIMPL,
-                                        origin: cell,
-                                        message: "Arrays not supported yet".to_string(),
+                                    CalcResult::Boolean(b) => {
+                                        if b {
+                                            sum += 1.0;
+                                        }
+                                        count += 1.0;
+                                    }
+                                    error @ CalcResult::Error { .. } => return error,
+                                    CalcResult::Range { .. } => {
+                                        return CalcResult::new_error(
+                                            Error::ERROR,
+                                            cell,
+                                            "Unexpected Range".to_string(),
+                                        );
+                                    }
+                                    CalcResult::EmptyCell | CalcResult::EmptyArg => {}
+                                    CalcResult::Array(_) | CalcResult::Lambda(_) => {
+                                        return CalcResult::Error {
+                                            error: Error::NIMPL,
+                                            origin: cell,
+                                            message: "Arrays not supported yet".to_string(),
+                                        }
                                     }
                                 }
                             }
@@ -343,21 +317,14 @@ impl<'a> Model<'a> {
                     result += 1.0;
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    for row in left.row..(right.row + 1) {
-                        for column in left.column..(right.column + 1) {
-                            if let CalcResult::Number(_) = self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                result += 1.0;
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..(right.row + 1) {
+                            for column in left.column..(right.column + 1) {
+                                if let CalcResult::Number(_) =
+                                    self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    result += 1.0;
+                                }
                             }
                         }
                     }
@@ -379,23 +346,15 @@ impl<'a> Model<'a> {
             match self.evaluate_node_in_context(arg, cell) {
                 CalcResult::EmptyCell | CalcResult::EmptyArg => {}
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    for row in left.row..(right.row + 1) {
-                        for column in left.column..(right.column + 1) {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::EmptyCell | CalcResult::EmptyArg => {}
-                                _ => {
-                                    result += 1.0;
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..(right.row + 1) {
+                            for column in left.column..(right.column + 1) {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::EmptyCell | CalcResult::EmptyArg => {}
+                                    _ => {
+                                        result += 1.0;
+                                    }
                                 }
                             }
                         }
@@ -429,23 +388,15 @@ impl<'a> Model<'a> {
                 CalcResult::EmptyCell | CalcResult::EmptyArg => result += 1.0,
                 CalcResult::String(s) if s.is_empty() => result += 1.0,
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    for row in left.row..(right.row + 1) {
-                        for column in left.column..(right.column + 1) {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::EmptyCell | CalcResult::EmptyArg => result += 1.0,
-                                CalcResult::String(s) if s.is_empty() => result += 1.0,
-                                _ => {}
+                    for sheet in left.sheet..=right.sheet {
+                        for row in left.row..(right.row + 1) {
+                            for column in left.column..(right.column + 1) {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::EmptyCell | CalcResult::EmptyArg => result += 1.0,
+                                    CalcResult::String(s) if s.is_empty() => result += 1.0,
+                                    _ => {}
+                                }
                             }
                         }
                     }
@@ -478,57 +429,48 @@ impl<'a> Model<'a> {
                     accumulate(&mut values, &mut sum, &mut count, value);
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
+                    for sheet in left.sheet..=right.sheet {
+                        let row1 = left.row;
+                        let mut row2 = right.row;
+                        let column1 = left.column;
+                        let mut column2 = right.column;
 
-                    let row1 = left.row;
-                    let mut row2 = right.row;
-                    let column1 = left.column;
-                    let mut column2 = right.column;
-
-                    if row1 == 1 && row2 == LAST_ROW {
-                        row2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_row,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-                    if column1 == 1 && column2 == LAST_COLUMN {
-                        column2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_column,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-
-                    for row in row1..=row2 {
-                        for column in column1..=column2 {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    accumulate(&mut values, &mut sum, &mut count, value);
+                        if row1 == 1 && row2 == LAST_ROW {
+                            row2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_row,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
                                 }
-                                error @ CalcResult::Error { .. } => return error,
-                                _ => {
-                                    // ignore non-numeric
+                            };
+                        }
+                        if column1 == 1 && column2 == LAST_COLUMN {
+                            column2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_column,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
+                                }
+                            };
+                        }
+
+                        for row in row1..=row2 {
+                            for column in column1..=column2 {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::Number(value) => {
+                                        accumulate(&mut values, &mut sum, &mut count, value);
+                                    }
+                                    error @ CalcResult::Error { .. } => return error,
+                                    _ => {
+                                        // ignore non-numeric
+                                    }
                                 }
                             }
                         }

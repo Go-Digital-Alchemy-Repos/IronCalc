@@ -1,5 +1,5 @@
 use super::{
-    stringify::{stringify_reference, DisplaceData},
+    stringify::{stringify_range3d, stringify_reference, DisplaceData, Range3DParts},
     ArrayNode, Node, Reference,
 };
 use crate::{
@@ -285,6 +285,46 @@ fn to_string_moved(
                 full_column,
             );
             format!("{s1}:{s2}")
+        }
+        Range3DKind {
+            sheet_name1,
+            sheet_name2,
+            sheet_index1,
+            sheet_index2,
+            absolute_row1,
+            absolute_column1,
+            row1,
+            column1,
+            absolute_row2,
+            absolute_column2,
+            row2,
+            column2,
+        } => {
+            // A 3-D range names its sheets explicitly and is never part of the
+            // moved area; it is rendered unchanged relative to the new anchor.
+            let context = CellReferenceRC {
+                sheet: move_context.source_sheet_name.to_string(),
+                column: move_context.column,
+                row: move_context.row,
+            };
+            stringify_range3d(
+                Some(&context),
+                &DisplaceData::None,
+                &Range3DParts {
+                    sheet_name1,
+                    sheet_name2,
+                    sheet_index1: *sheet_index1,
+                    sheet_index2: *sheet_index2,
+                    row1: *row1,
+                    column1: *column1,
+                    absolute_row1: *absolute_row1,
+                    absolute_column1: *absolute_column1,
+                    row2: *row2,
+                    column2: *column2,
+                    absolute_row2: *absolute_row2,
+                    absolute_column2: *absolute_column2,
+                },
+            )
         }
         WrongReferenceKind {
             sheet_name,

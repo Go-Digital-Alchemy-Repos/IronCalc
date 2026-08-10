@@ -650,6 +650,65 @@ impl<'a> Model<'a> {
                     },
                 }
             }
+            Range3DKind {
+                sheet_name1: _,
+                sheet_name2: _,
+                sheet_index1,
+                sheet_index2,
+                row1,
+                column1,
+                row2,
+                column2,
+                absolute_column1,
+                absolute_column2,
+                absolute_row1,
+                absolute_row2,
+            } => {
+                let r1 = if *absolute_row1 {
+                    *row1
+                } else {
+                    *row1 + cell.row
+                };
+                let r2 = if *absolute_row2 {
+                    *row2
+                } else {
+                    *row2 + cell.row
+                };
+                let c1 = if *absolute_column1 {
+                    *column1
+                } else {
+                    *column1 + cell.column
+                };
+                let c2 = if *absolute_column2 {
+                    *column2
+                } else {
+                    *column2 + cell.column
+                };
+                for sheet in *sheet_index1..=*sheet_index2 {
+                    self.support
+                        .entry(cell)
+                        .or_default()
+                        .push(CellOrRange::Range((
+                            sheet,
+                            r1.min(r2),
+                            c1.min(c2),
+                            r1.max(r2),
+                            c1.max(c2),
+                        )));
+                }
+                CalcResult::Range {
+                    left: CellReferenceIndex {
+                        sheet: *sheet_index1,
+                        row: r1.min(r2),
+                        column: c1.min(c2),
+                    },
+                    right: CellReferenceIndex {
+                        sheet: *sheet_index2,
+                        row: r1.max(r2),
+                        column: c1.max(c2),
+                    },
+                }
+            }
             OpConcatenateKind { left, right } => self.handle_concatenate(left, right, cell),
             OpProductKind { kind, left, right } => match kind {
                 OpProduct::Times => {
@@ -1506,12 +1565,18 @@ impl<'a> Model<'a> {
 
                 // At this point a range needs to be transformed into an array
                 let result = if let CalcResult::Range { left, right } = result {
-                    if left.sheet == right.sheet
-                        && left.row == right.row
-                        && left.column == right.column
-                    {
-                        // it is a single cell range, we can just return the value of the cell
+                    if left.row == right.row && left.column == right.column {
+                        // It is a single cell range (possibly 3-D): return the
+                        // value of the first cell of the (sheet) span.
                         self.evaluate_cell(left)
+                    } else if left.sheet != right.sheet {
+                        // A multi-cell 3-D range cannot be materialized in a
+                        // cell; Excel errors here too.
+                        CalcResult::new_error(
+                            Error::VALUE,
+                            cell_reference,
+                            "3-D range in cell context".to_string(),
+                        )
                     } else {
                         let array_height = right.row - left.row + 1;
                         let array_width = right.column - left.column + 1;

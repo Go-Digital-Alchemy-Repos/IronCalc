@@ -128,86 +128,78 @@ impl<'a> Model<'a> {
                     };
                 }
                 CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    has_range = true;
-                    let row1 = left.row;
-                    let mut row2 = right.row;
-                    let column1 = left.column;
-                    let mut column2 = right.column;
+                    for sheet in left.sheet..=right.sheet {
+                        has_range = true;
+                        let row1 = left.row;
+                        let mut row2 = right.row;
+                        let column1 = left.column;
+                        let mut column2 = right.column;
 
-                    if row1 == 1 && row2 == LAST_ROW {
-                        row2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_row,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-                    if column1 == 1 && column2 == LAST_COLUMN {
-                        column2 = match self.workbook.worksheet(left.sheet) {
-                            Ok(s) => s.dimension().max_column,
-                            Err(_) => {
-                                return CalcResult::new_error(
-                                    Error::ERROR,
-                                    cell,
-                                    format!("Invalid worksheet index: '{}'", left.sheet),
-                                );
-                            }
-                        };
-                    }
-
-                    for row in row1..=row2 {
-                        for column in column1..=column2 {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    if let Some(res) = handle_number(value) {
-                                        return res;
-                                    }
+                        if row1 == 1 && row2 == LAST_ROW {
+                            row2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_row,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
                                 }
-                                CalcResult::String(s) => {
-                                    if let Ok(value) =
-                                        self.cast_to_number(CalcResult::String(s), cell)
-                                    {
+                            };
+                        }
+                        if column1 == 1 && column2 == LAST_COLUMN {
+                            column2 = match self.workbook.worksheet(sheet) {
+                                Ok(s) => s.dimension().max_column,
+                                Err(_) => {
+                                    return CalcResult::new_error(
+                                        Error::ERROR,
+                                        cell,
+                                        format!("Invalid worksheet index: '{}'", sheet),
+                                    );
+                                }
+                            };
+                        }
+
+                        for row in row1..=row2 {
+                            for column in column1..=column2 {
+                                match self.evaluate_cell(CellReferenceIndex { sheet, row, column })
+                                {
+                                    CalcResult::Number(value) => {
                                         if let Some(res) = handle_number(value) {
                                             return res;
                                         }
-                                    } else {
+                                    }
+                                    CalcResult::String(s) => {
+                                        if let Ok(value) =
+                                            self.cast_to_number(CalcResult::String(s), cell)
+                                        {
+                                            if let Some(res) = handle_number(value) {
+                                                return res;
+                                            }
+                                        } else {
+                                            return CalcResult::Error {
+                                                error: Error::VALUE,
+                                                origin: cell,
+                                                message: "Non-numeric string".to_string(),
+                                            };
+                                        }
+                                    }
+                                    CalcResult::Boolean(_) => {
                                         return CalcResult::Error {
                                             error: Error::VALUE,
                                             origin: cell,
-                                            message: "Non-numeric string".to_string(),
+                                            message: "Booleans not allowed in GCD".to_string(),
                                         };
                                     }
-                                }
-                                CalcResult::Boolean(_) => {
-                                    return CalcResult::Error {
-                                        error: Error::VALUE,
-                                        origin: cell,
-                                        message: "Booleans not allowed in GCD".to_string(),
-                                    };
-                                }
-                                CalcResult::EmptyCell | CalcResult::EmptyArg => {
-                                    if let Some(res) = handle_number(0.0) {
-                                        return res;
+                                    CalcResult::EmptyCell | CalcResult::EmptyArg => {
+                                        if let Some(res) = handle_number(0.0) {
+                                            return res;
+                                        }
                                     }
-                                }
-                                error @ CalcResult::Error { .. } => return error,
-                                _ => {
-                                    // accept strings / booleans
+                                    error @ CalcResult::Error { .. } => return error,
+                                    _ => {
+                                        // accept strings / booleans
+                                    }
                                 }
                             }
                         }

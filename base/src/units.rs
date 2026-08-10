@@ -129,6 +129,7 @@ impl<'a> Model<'a> {
                     column: column1,
                 })
             }
+            Node::Range3DKind { .. } => None,
             Node::RangeKind {
                 sheet_name: _,
                 sheet_index,

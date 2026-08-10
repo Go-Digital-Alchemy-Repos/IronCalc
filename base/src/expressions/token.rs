@@ -255,6 +255,15 @@ pub enum TokenType {
         left: ParsedReference,
         right: ParsedReference,
     },
+    /// A 3-D (sheet-spanning) reference like `Sheet1:Sheet3!A1` or
+    /// `'First Sheet:Last Sheet'!A1:B2`. `right` is `None` for a single-cell
+    /// reference.
+    Range3D {
+        sheet: String,
+        sheet_end: String,
+        left: ParsedReference,
+        right: Option<ParsedReference>,
+    },
     StructuredReference {
         table_name: String,
         specifier: Option<TableSpecifier>,

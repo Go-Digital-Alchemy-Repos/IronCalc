@@ -189,6 +189,7 @@ fn prefix_bound_variables(node: &mut Node, bound: &mut Vec<String>) {
         | Node::StringKind(_)
         | Node::ReferenceKind { .. }
         | Node::RangeKind { .. }
+        | Node::Range3DKind { .. }
         | Node::WrongReferenceKind { .. }
         | Node::WrongRangeKind { .. }
         | Node::ArrayKind(_)
@@ -214,6 +215,83 @@ pub fn to_string_displaced(
 /// It uses A1 style if context is not None. If context is None it uses R1C1 style
 /// If full_row is true then the row details will be omitted in the A1 case
 /// If full_column is true then column details will be omitted.
+/// The fields of a 3-D (sheet-spanning) range, used to render it.
+pub(crate) struct Range3DParts<'a> {
+    pub sheet_name1: &'a str,
+    pub sheet_name2: &'a str,
+    pub sheet_index1: u32,
+    pub sheet_index2: u32,
+    pub row1: i32,
+    pub column1: i32,
+    pub absolute_row1: bool,
+    pub absolute_column1: bool,
+    pub row2: i32,
+    pub column2: i32,
+    pub absolute_row2: bool,
+    pub absolute_column2: bool,
+}
+
+/// Renders a 3-D range like `Sheet1:Sheet3!A1:B2` (or `'First:Last Q'!A1`,
+/// quoted as a single span when either sheet name needs quoting). A range
+/// whose two cell endpoints coincide renders as a single cell reference.
+pub(crate) fn stringify_range3d(
+    context: Option<&CellReferenceRC>,
+    displace_data: &DisplaceData,
+    parts: &Range3DParts,
+) -> String {
+    let full_row =
+        parts.absolute_row1 && parts.absolute_row2 && (parts.row1 == 1) && (parts.row2 == LAST_ROW);
+    let full_column = parts.absolute_column1
+        && parts.absolute_column2
+        && (parts.column1 == 1)
+        && (parts.column2 == LAST_COLUMN);
+    let s1 = stringify_reference(
+        context,
+        displace_data,
+        &Reference {
+            sheet_name: &None,
+            sheet_index: parts.sheet_index1,
+            row: parts.row1,
+            column: parts.column1,
+            absolute_row: parts.absolute_row1,
+            absolute_column: parts.absolute_column1,
+        },
+        full_row,
+        full_column,
+    );
+    let s2 = stringify_reference(
+        context,
+        displace_data,
+        &Reference {
+            sheet_name: &None,
+            sheet_index: parts.sheet_index2,
+            row: parts.row2,
+            column: parts.column2,
+            absolute_row: parts.absolute_row2,
+            absolute_column: parts.absolute_column2,
+        },
+        full_row,
+        full_column,
+    );
+    let name1 = parts.sheet_name1;
+    let name2 = parts.sheet_name2;
+    let needs_quotes = quote_name(name1) != name1 || quote_name(name2) != name2;
+    let prefix = if needs_quotes {
+        format!(
+            "'{}:{}'",
+            name1.replace('\'', "''"),
+            name2.replace('\'', "''")
+        )
+    } else {
+        format!("{name1}:{name2}")
+    };
+    if s1 == s2 {
+        format!("{prefix}!{s1}")
+    } else {
+        format!("{prefix}!{s1}:{s2}")
+    }
+}
+
 pub(crate) fn stringify_reference(
     context: Option<&CellReferenceRC>,
     displace_data: &DisplaceData,
@@ -601,6 +679,37 @@ fn stringify(
             );
             format!("{s1}:{s2}")
         }
+        Range3DKind {
+            sheet_name1,
+            sheet_name2,
+            sheet_index1,
+            sheet_index2,
+            absolute_row1,
+            absolute_column1,
+            row1,
+            column1,
+            absolute_row2,
+            absolute_column2,
+            row2,
+            column2,
+        } => stringify_range3d(
+            context,
+            displace_data,
+            &Range3DParts {
+                sheet_name1,
+                sheet_name2,
+                sheet_index1: *sheet_index1,
+                sheet_index2: *sheet_index2,
+                row1: *row1,
+                column1: *column1,
+                absolute_row1: *absolute_row1,
+                absolute_column1: *absolute_column1,
+                row2: *row2,
+                column2: *column2,
+                absolute_row2: *absolute_row2,
+                absolute_column2: *absolute_column2,
+            },
+        ),
         WrongRangeKind {
             sheet_name,
             absolute_row1,
@@ -813,6 +922,7 @@ fn stringify(
                 | StringKind(_)
                 | ReferenceKind { .. }
                 | RangeKind { .. }
+                | Range3DKind { .. }
                 | WrongReferenceKind { .. }
                 | DefinedNameKind(_)
                 | TableNameKind(_)
@@ -858,6 +968,7 @@ fn stringify(
                 | StringKind(_)
                 | ReferenceKind { .. }
                 | RangeKind { .. }
+                | Range3DKind { .. }
                 | WrongReferenceKind { .. }
                 | DefinedNameKind(_)
                 | TableNameKind(_)
@@ -966,6 +1077,7 @@ fn stringify(
                     | StringKind(_)
                     | ReferenceKind { .. }
                     | RangeKind { .. }
+                    | Range3DKind { .. }
                     | WrongReferenceKind { .. }
                     | WrongRangeKind { .. }
                     | OpRangeKind { .. }
@@ -1176,6 +1288,20 @@ pub(crate) fn rename_sheet_in_node(node: &mut Node, sheet_index: u32, new_name: 
                 *sheet_name = Some(new_name.to_owned());
             }
         }
+        Node::Range3DKind {
+            sheet_name1,
+            sheet_name2,
+            sheet_index1,
+            sheet_index2,
+            ..
+        } => {
+            if *sheet_index1 == sheet_index {
+                *sheet_name1 = new_name.to_owned();
+            }
+            if *sheet_index2 == sheet_index {
+                *sheet_name2 = new_name.to_owned();
+            }
+        }
         Node::WrongReferenceKind { sheet_name, .. } => {
             if let Some(name) = sheet_name {
                 if name.to_uppercase() == new_name.to_uppercase() {
@@ -1286,6 +1412,7 @@ pub(crate) fn rename_defined_name_in_node(
     new_name: &str,
 ) {
     match node {
+        Node::Range3DKind { .. } => {}
         // Rename
         Node::DefinedNameKind((n, s, _)) => {
             if name.to_lowercase() == n.to_lowercase() && *s == scope {

@@ -391,7 +391,8 @@ impl<'a> Model<'a> {
         if args.len() > 3 || args.len() < 2 {
             return CalcResult::new_args_number_error(cell);
         }
-        let target = self.evaluate_node_in_context(&args[0], cell);
+        let target =
+            crate::cast::unwrap_scalar_array(self.evaluate_node_in_context(&args[0], cell), cell);
         if target.is_error() {
             return target;
         }
@@ -492,7 +493,8 @@ impl<'a> Model<'a> {
         if args.len() > 4 || args.len() < 3 {
             return CalcResult::new_args_number_error(cell);
         }
-        let lookup_value = self.evaluate_node_in_context(&args[0], cell);
+        let lookup_value =
+            crate::cast::unwrap_scalar_array(self.evaluate_node_in_context(&args[0], cell), cell);
         if lookup_value.is_error() {
             return lookup_value;
         }
@@ -556,7 +558,8 @@ impl<'a> Model<'a> {
         if args.len() > 4 || args.len() < 3 {
             return CalcResult::new_args_number_error(cell);
         }
-        let lookup_value = self.evaluate_node_in_context(&args[0], cell);
+        let lookup_value =
+            crate::cast::unwrap_scalar_array(self.evaluate_node_in_context(&args[0], cell), cell);
         if lookup_value.is_error() {
             return lookup_value;
         }
@@ -630,7 +633,8 @@ impl<'a> Model<'a> {
         if args.len() > 3 || args.len() < 2 {
             return CalcResult::new_args_number_error(cell);
         }
-        let target = self.evaluate_node_in_context(&args[0], cell);
+        let target =
+            crate::cast::unwrap_scalar_array(self.evaluate_node_in_context(&args[0], cell), cell);
         if target.is_error() {
             return target;
         }
